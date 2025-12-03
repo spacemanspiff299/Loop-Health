@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Loop AI Hospital Assistant</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background-color: #f0f2f5; margin: 0; }
+        h1 { color: #333; margin-bottom: 30px; }
+        .mic-btn { 
+            width: 120px; height: 120px; 
+            border-radius: 50%; border: none; 
+            font-size: 40px; cursor: pointer; 
+            background: white; color: #4285f4;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15); 
+            transition: all 0.3s ease;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .mic-btn:hover { transform: scale(1.05); }
+        .mic-btn.start-mode { background: #4285f4; color: white; font-size: 20px; font-weight: bold; width: 200px; height: 60px; border-radius: 30px; }
+        .mic-btn.recording { background: #ff4444; color: white; animation: pulse 1.5s infinite; }
+        .mic-btn.processing { background: #ccc; color: #666; cursor: not-allowed; }
+        #status { margin-top: 25px; color: #555; font-size: 18px; font-weight: 500; height: 30px;}
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.4); } 70% { box-shadow: 0 0 0 20px rgba(0,0,0,0); } 100% { box-shadow: 0 0 0 0 rgba(0,0,0,0); } }
+    </style>
+</head>
+<body>
+    <h1>Loop AI Hospital Assistant</h1>
+    <button id="micBtn" class="mic-btn start-mode">Start Conversation</button>
+    <div id="status">Click "Start" to begin</div>
+
+    <script>
+        const btn = document.getElementById('micBtn');
+        const status = document.getElementById('status');
+        
+        // Generate a random ID for this session (refreshes on page reload)
+        const sessionId = Math.random().toString(36).substring(7);
+        console.log("Session ID:", sessionId);
+
+        let mediaRecorder;
+        let chunks = [];
+        let isRecording = false;
+        let conversationStarted = false;
+
+        btn.onclick = async () => {
+            if (!conversationStarted) {
+                startConversation();
+                return;
+            }
+            if (!isRecording) {
+                startRecording();
+            } else {
+                stopRecording();
+            }
+        };
+
+        async function startConversation() {
+            status.innerText = "Connecting...";
+            btn.classList.add('processing');
+            try {
+                const res = await fetch("http://localhost:5000/greet");
+                await playAudioResponse(res);
+                conversationStarted = true;
+                btn.classList.remove('start-mode');
+                btn.innerHTML = '<i class="fas fa-microphone"></i>';
+                status.innerText = "Click Mic to reply";
+            } catch (err) {
+                console.error(err);
+                status.innerText = "Connection Failed";
+                btn.classList.remove('processing');
+            }
+        }
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                chunks = [];
+                mediaRecorder.ondataavailable = e => chunks.push(e.data);
+                mediaRecorder.onstop = sendAudio;
+                mediaRecorder.start();
+                isRecording = true;
+                btn.classList.add('recording');
+                status.innerText = "Listening...";
+            } catch (err) {
+                console.error("Mic Error:", err);
+                status.innerText = "Microphone Access Denied";
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && isRecording) {
+                mediaRecorder.stop();
+                isRecording = false;
+                btn.classList.remove('recording');
+                btn.classList.add('processing');
+                status.innerText = "Processing...";
+            }
+        }
+
+        async function sendAudio() {
+            const blob = new Blob(chunks, { type: 'audio/webm' });
+            const formData = new FormData();
+            formData.append("file", blob, "audio.webm");
+            
+            // --- KEY CHANGE: SEND SESSION ID ---
+            formData.append("session_id", sessionId);
+
+            try {
+                const res = await fetch("http://localhost:5000/talk", { method: "POST", body: formData });
+                await playAudioResponse(res);
+                status.innerText = "Click Mic to reply";
+            } catch (err) {
+                console.error(err);
+                status.innerText = "Error occurred.";
+            } finally {
+                btn.classList.remove('processing');
+            }
+        }
+
+        async function playAudioResponse(response) {
+            const audioBlob = await response.blob();
+            const audioUrl = URL.createObjectURL(audioBlob);
+            const audio = new Audio(audioUrl);
+            status.innerText = "Loop AI Speaking...";
+            btn.classList.remove('processing');
+            await audio.play();
+        }
+    </script>
+</body>
+</html>
